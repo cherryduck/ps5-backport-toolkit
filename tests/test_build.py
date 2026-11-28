@@ -54,6 +54,23 @@ def test_param_json_keeps_formatting():
     assert patch_param_json(PJ, 7)[1] == []
 
 
+def test_exact_fw250_build(game, db, tmp_path):
+    target, minor = sdk.parse_target("2.50")
+    for unsupported in ("2", "2.00", "2.70"):
+        with pytest.raises(ValueError):
+            sdk.parse_target(unsupported)
+
+    metadata = game / "sce_sys/param.json"
+    metadata.write_bytes(metadata.read_bytes().replace(b"0x0700000000000000", b"0x0270000000000000"))
+    out = tmp_path / "fw250"
+    report = build(game, BuildOptions(target=target, target_minor=minor, out=out), db, log=lambda _: None)
+    assert report.ok and report.target_str == "2.50"
+    for name in ("eboot.bin", "sce_module/libc.prx", "sce_module/old.prx"):
+        param = sdk.find(Binary.load(out / name))
+        assert (param.ps5, param.ps4) == (0x02500008, 0x08050001)
+    assert (out / "sce_sys/param.json").read_bytes().count(b"0x0250000000000000") == 2
+
+
 def test_overlay_build(game, db, tmp_path):
     out = tmp_path / "out"
     rep = build(game, BuildOptions(target=4, out=out), db, log=lambda m: None)

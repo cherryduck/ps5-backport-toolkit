@@ -429,7 +429,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     an = sub.add_parser("analyze", help="scan a game folder (read-only)")
     an.add_argument("game", help="game root (folder containing eboot.bin and sce_sys/)")
-    an.add_argument("--target", type=_target, help="target firmware: 4..13, or major.minor such as 4.03")
+    an.add_argument("--target", type=_target, help=sdk.TARGET_HELP)
     an.add_argument("--console-fw", type=_console_fw, metavar="X.YY",
                     help="firmware of the console you will run on (advice: warns when --target is >=2 majors below)")
     an.add_argument("--replace-dump-fakelib", action="append", default=[], metavar="MODULE[=KIT]",
@@ -438,7 +438,7 @@ def main(argv: list[str] | None = None) -> int:
     an.set_defaults(func=cmd_analyze)
     bd = sub.add_parser("build", help="produce a backport")
     bd.add_argument("game")
-    bd.add_argument("--target", type=_target, required=True, help="4..13, or major.minor such as 4.03")
+    bd.add_argument("--target", type=_target, required=True, help=sdk.TARGET_HELP)
     bd.add_argument("--console-fw", type=_console_fw, metavar="X.YY",
                     help="firmware of the console you will run on (advice: warns when --target is >=2 majors below)")
     bd.add_argument("--also-target", type=_also_targets, action="append", default=[], metavar="N[,N...]",

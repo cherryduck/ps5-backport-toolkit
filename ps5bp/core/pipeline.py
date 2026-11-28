@@ -264,12 +264,13 @@ _PJ_KEYS = ("sdkVersion", "requiredSystemSoftwareVersion")
 def patch_param_json(text: str, target: int, minor: int = 0) -> tuple[str, list[tuple[str, str, str]]]:
     """Lower version fields to the target, editing the text in place (keeps formatting)."""
     want = int(f"{target:02d}", 16) << 56 | (minor & 0xFF) << 48   # 4.03 -> 0x0403000000000000
+    version_shift = 48 if (target, minor) in sdk.EXACT_TARGET_PAIRS else 56
     changes: list[tuple[str, str, str]] = []
     pat = re.compile(r'"(' + "|".join(_PJ_KEYS) + r')"(\s*:\s*)"(0x[0-9a-fA-F]+)"')
 
     def sub(m: re.Match) -> str:
         key, sep, val = m.groups()
-        if int(val, 16) >> 56 <= want >> 56:          # same or lower major: leave it alone
+        if int(val, 16) >> version_shift <= want >> version_shift:
             return m.group(0)
         new = f"0x{want:016x}"
         changes.append((key, val, new))
@@ -684,8 +685,9 @@ def build(game: Path | str, opts: BuildOptions, db: EvidenceDB | None = None,
         check()
         if progress:
             progress(stage, i, n)
-    if opts.target not in sdk.SUPPORTED_TARGETS:
-        raise BuildError(f"unsupported target {opts.target} (supported: {sdk.SUPPORTED_TARGETS})")
+    if not sdk.supports_target(opts.target, opts.target_minor):
+        raise BuildError(f"unsupported target {sdk.target_str(opts.target, opts.target_minor)} "
+                         f"(supported: {sdk.TARGET_HELP})")
     if opts.mode not in MODES:
         raise BuildError(f"mode must be one of {MODES}")
     if opts.ampr_index not in AMPR_INDEX_MODES:
@@ -696,8 +698,8 @@ def build(game: Path | str, opts: BuildOptions, db: EvidenceDB | None = None,
             raise BuildError("--also-target cannot be used with --mode inplace (siblings are separate outputs)")
         main_ps5 = sdk.target_pair(opts.target, opts.target_minor)[0]
         for mj, mn in opts.also_targets:
-            if mj not in sdk.SUPPORTED_TARGETS:
-                raise BuildError(f"--also-target {mj}: unsupported (supported: {sdk.SUPPORTED_TARGETS})")
+            if not sdk.supports_target(mj, mn):
+                raise BuildError(f"--also-target {sdk.target_str(mj, mn)}: unsupported (supported: {sdk.TARGET_HELP})")
             if sdk.target_pair(mj, mn)[0] <= main_ps5:
                 raise BuildError(f"--also-target {sdk.target_str(mj, mn)} is not higher than the main target "
                                  f"{sdk.target_str(opts.target, opts.target_minor)}: siblings only go up "

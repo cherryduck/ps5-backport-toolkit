@@ -151,7 +151,10 @@ def test_output_follows_game(win, tmp_path):
 
 
 def test_gui_target_list_console_fw_and_also(win, game, tmp_path):
-    assert [win.target.itemData(i) for i in range(win.target.count())] == list(range(4, 14))
+    assert [win.target.itemData(i) for i in range(win.target.count())] == [*range(4, 14), 2]
+    win.target.setCurrentIndex(win.target.findText("2.50"))
+    exact = win.build_options()
+    assert (exact.target, exact.target_minor) == (2, 0x50)
     win.target.setCurrentIndex(win.target.findData(4))
     win.console_fw.setText("11.60")
     assert not win.fw_warn.isHidden() and "black-screen" in win.fw_warn.text()

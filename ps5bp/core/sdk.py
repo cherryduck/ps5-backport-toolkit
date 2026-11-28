@@ -40,11 +40,20 @@ SDK_PAIRS: dict[int, tuple[int, int]] = {
     13: (0x13000035, 0x13590001),
 }
 SUPPORTED_TARGETS = tuple(range(4, 14))
+# Firmware 2.50 uses a different SDK build suffix than the 2.00 pair.
+EXACT_TARGET_PAIRS = {(2, 0x50): (0x02500008, 0x08050001)}
+TARGET_HELP = "2.50, or 4..13 with an optional minor version (e.g. 4.03)"
+
+
+def supports_target(major: int, minor: int = 0) -> bool:
+    return major in SUPPORTED_TARGETS or (major, minor) in EXACT_TARGET_PAIRS
 
 
 def target_pair(major: int, minor: int = 0) -> tuple[int, int]:
     """(PS5 SDK, PS4 SDK) for target major.minor; minor is the BCD byte (4.03 -> 0x03).
     Backporters targeting e.g. 4.03 keep the major's build suffix: 0x04000031 -> 0x04030031."""
+    if pair := EXACT_TARGET_PAIRS.get((major, minor)):
+        return pair
     ps5, ps4 = SDK_PAIRS[major]
     return (ps5 & 0xFF00FFFF) | ((minor & 0xFF) << 16), ps4
 
@@ -52,10 +61,11 @@ def target_pair(major: int, minor: int = 0) -> tuple[int, int]:
 def parse_target(s: str) -> tuple[int, int]:
     """'4' -> (4, 0); '4.03' -> (4, 0x03); '4.50' -> (4, 0x50)."""
     m = __import__("re").fullmatch(r"(\d+)(?:\.(\d{1,2}))?", str(s).strip())
-    if not m or int(m[1]) not in SUPPORTED_TARGETS:
-        raise ValueError(f"target must be one of {', '.join(map(str, SUPPORTED_TARGETS))}, optionally "
-                         f"with a minor version (e.g. 4.03)")
-    return int(m[1]), int((m[2] or "0").rjust(2, "0"), 16)
+    if m:
+        target = int(m[1]), int((m[2] or "0").rjust(2, "0"), 16)
+        if supports_target(*target):
+            return target
+    raise ValueError(f"target must be {TARGET_HELP}")
 
 
 def fw_major_of_str(s: str) -> int:

@@ -122,6 +122,9 @@ class MainWindow(QMainWindow):
         self.target = QComboBox()
         for t in sdk.SUPPORTED_TARGETS:
             self.target.addItem(f"{t}.xx", t)
+        for major, minor in sdk.EXACT_TARGET_PAIRS:
+            self.target.addItem(sdk.target_str(major, minor), major)
+            self.target.setItemData(self.target.count() - 1, minor, Qt.ItemDataRole.UserRole + 1)
         self.target.setCurrentIndex(max(0, self.target.findData(int(self.settings.value("target", 4)))))
         self.target.currentIndexChanged.connect(self._invalidate)
         row.addWidget(self.target)
@@ -417,8 +420,11 @@ class MainWindow(QMainWindow):
         if w is not None:
             w.deleteLater()
 
+    def _target_minor(self) -> int:
+        return self.target.currentData(Qt.ItemDataRole.UserRole + 1) or 0
+
     def _fw_changed(self, *_) -> None:
-        w = sdk.console_warning(self.target.currentData(), 0, self.console_fw.text()) \
+        w = sdk.console_warning(self.target.currentData(), self._target_minor(), self.console_fw.text()) \
             if self._console_fw_ok() else None
         self.fw_warn.setText("⚠ " + w if w else "")
         self.fw_warn.setVisible(bool(w))
@@ -561,7 +567,7 @@ class MainWindow(QMainWindow):
         self.settings.setValue("game", str(game))
         self.settings.setValue("target", self.target.currentData())
         self.settings.setValue("console_fw", self.console_fw.text().strip())
-        self.say(f"analyzing {game} for FW {self.target.currentData()}.xx")
+        self.say(f"analyzing {game} for FW {self.target.currentText()}")
         self.busy(True)
         self.worker = AnalyzeWorker(game, self.target.currentData(), list(self.patches), self.replace_dump())
         self.worker.progress.connect(self._progress)
@@ -647,6 +653,7 @@ class MainWindow(QMainWindow):
         if bad:
             raise ValueError(f"seeds: no stub contract for {', '.join(bad)}")
         return BuildOptions(also_targets=also, seeds=seeds, seed_plt_fallback=self.seed_plt.isChecked(), console_fw=cfw or None, target=self.target.currentData(), mode=mode,
+                            target_minor=self._target_minor(),
                             out=None if mode == "inplace" else Path(self.out_edit.text()).expanduser(),
                             force=self.force.isChecked(), rules=self.selected_rules(),
                             replace_dump=self.replace_dump(), ampr_index=self.ampr_index.currentData() or "auto",
@@ -700,7 +707,7 @@ class MainWindow(QMainWindow):
         self.settings.setValue("also_target", self.also_edit.text().strip())
         self.settings.setValue("out", self.out_edit.text())
         game = Path(self.plan.scan.root)
-        self.say(f"building {game} -> FW {opts.target}.xx, {opts.mode}"
+        self.say(f"building {game} -> FW {sdk.target_str(opts.target, opts.target_minor)}, {opts.mode}"
                  + (f", rules: {', '.join(sorted(opts.rules))}" if opts.rules else "")
                  + (f", {len(opts.patches)} patch file(s)" if opts.patches else "")
                  + (f", memfix: {' '.join(opts.memfix)}" if opts.memfix else ""))

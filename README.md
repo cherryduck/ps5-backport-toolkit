@@ -191,6 +191,8 @@ So:
 
 Targets 4 to 13 are supported, with an optional minor version (`4.03`, `4.50`). The version
 numbers for 11–13 haven't yet been checked against a real game built for them.
+Firmware `2.50` is also available as an exact target. Games may need compatible kits
+or fixes for their imports.
 
 ---
 
@@ -434,7 +436,7 @@ else changed them since, it stops. *Force* / `--force` overrides that check.
 
 | Option | Meaning |
 |---|---|
-| `--target N` | Oldest firmware to support: 4–13, or e.g. `4.03`. |
+| `--target N` | Oldest firmware to support: `2.50` or 4–13, including minor versions such as `4.03`. |
 | `--out OUT` / `--mode overlay\|full\|inplace` | Where and how to write. |
 | `--rule NAME` / `--no-rule NAME` | Turn fix rules on/off (repeatable). |
 | `--recommended` | Also turn on every rule the analysis marks as recommended (★). The ones added, and any skipped because of a conflict, are printed as warnings; `--no-rule` still wins. |
