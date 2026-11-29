@@ -183,7 +183,7 @@ Pro on 11.xx) can show a **black screen or GPU hang** that the same build made f
 So:
 
 - Put your console's firmware in **Console FW** / `--console-fw 11.60`. ps5bp warns when the
-  target is 2+ major versions below it.
+  target is newer or at least two major versions older.
 - Use **Also build for** / `--also-target 5,11` to get extra copies (`<out>-fw5`, `<out>-fw11`)
   that are identical except for the version numbers. If the 4.xx build black-screens, try those.
 - A plain `--target 9` is a full new build: it uses fewer fakelibs, because firmware 9 already
@@ -191,8 +191,9 @@ So:
 
 Targets 4 to 13 are supported, with an optional minor version (`4.03`, `4.50`). The version
 numbers for 11–13 haven't yet been checked against a real game built for them.
-Firmware `2.50` is also available as an exact target. Games may need compatible kits
-or fixes for their imports.
+Firmware `2.50` is also available as an exact SDK target. Import coverage uses evidence grouped
+by firmware major. Use kits tested on 2.50 and check launch, saving, and closing on a 2.50 console.
+Individual games may need additional compatibility fixes.
 
 ---
 

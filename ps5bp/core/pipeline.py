@@ -80,7 +80,7 @@ class BuildOptions:
     stubs_from: list[str] = field(default_factory=list)                # kit-stubs: only these kits
     seeds: list[str] = field(default_factory=list)                     # compat-stubs: NIDs forced / manual (--seed)
     seed_plt_fallback: bool = False                                    # compat-stubs: PLT overwrite where a GOT seed is refused
-    console_fw: str | None = None                      # '11.60': advice only (warns when SDK trails it)
+    console_fw: str | None = None                      # '11.60': SDK version advice only
     also_targets: list[tuple[int, int]] = field(default_factory=list)  # (major, minor): SDK-only siblings
     ampr_index: str = "auto"                            # ampr_emu.index: auto | regen | keep (10g)
 
@@ -443,7 +443,7 @@ def make_sibling(game: Path, out: Path, rep: BuildReport, gs: GameScan, major: i
     try:
         if not changes:
             raise BuildError(f"sibling FW {sdk.target_str(major, minor)}: no SDK field to change — nothing equals "
-                             f"the main build's declared {sdk.target_str(rep.target)}")
+                             f"the main build's declared {rep.target_str}")
         sd.mkdir(parents=True)
         for rel, src in src_of.items():
             clone_file(src, sd / rel)
@@ -539,10 +539,15 @@ def make_sibling(game: Path, out: Path, rep: BuildReport, gs: GameScan, major: i
         sib_edits.append({"file": c["file"], "what": c["what"], "old": c["old"], "new": c["new"]})
     import dataclasses
     s_outputs = ledger.hash_files(sd, [(Path(dp) / f).relative_to(sd).as_posix() for dp, _, fns in os.walk(sd) for f in fns])
-    srep = dataclasses.replace(rep, target=major, out=str(sd), edits=edits, verified=verified, siblings=[],
+    console_warning = sdk.console_warning(major, minor, rep.console_fw) or ""
+    warnings = [w for w in rep.warnings if w != rep.console_warning]
+    if console_warning:
+        warnings.append(console_warning)
+    srep = dataclasses.replace(rep, target=major, target_minor=minor, out=str(sd), edits=edits, verified=verified, siblings=[],
                                outputs=s_outputs,
                                originals=sib_originals, sibling_of=str(out), sibling_edits=sib_edits,
-                               target_str=sdk.target_str(major, minor), warnings=list(rep.warnings), ok=True)
+                               target_str=sdk.target_str(major, minor), console_warning=console_warning,
+                               warnings=warnings, ok=True)
     (sd / "backport-report.json").write_text(srep.to_json(), encoding="utf-8")
     (sd / "backport-report.txt").write_text(srep.to_text(), encoding="utf-8")
     ledger.record(s_outputs, title_id=rep.title_id, out=str(sd), built=rep.started, tool=__version__,

@@ -132,8 +132,8 @@ class MainWindow(QMainWindow):
         self.console_fw = QLineEdit(str(self.settings.value("console_fw", "")))
         self.console_fw.setPlaceholderText("e.g. 11.60")
         self.console_fw.setMaximumWidth(80)
-        self.console_fw.setToolTip("Firmware of the console you run on (--console-fw). Advice only: warns when "
-                                   "the target SDK is 2+ majors below it.")
+        self.console_fw.setToolTip("Console firmware (--console-fw). Warns if the target SDK is newer or "
+                                   "at least two major versions older.")
         self.console_fw.textChanged.connect(self._fw_changed)
         self.target.currentIndexChanged.connect(self._fw_changed)
         row.addWidget(self.console_fw)
