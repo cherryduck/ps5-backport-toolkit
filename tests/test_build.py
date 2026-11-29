@@ -54,6 +54,31 @@ def test_param_json_keeps_formatting():
     assert patch_param_json(PJ, 7)[1] == []
 
 
+def test_exact_fw250_build(game, db, tmp_path):
+    target, minor = sdk.parse_target("2.50")
+    for unsupported in ("2", "2.00", "2.70"):
+        with pytest.raises(ValueError):
+            sdk.parse_target(unsupported)
+
+    metadata = game / "sce_sys/param.json"
+    metadata.write_bytes(metadata.read_bytes().replace(b"0x0700000000000000", b"0x0270000000000000"))
+    out = tmp_path / "fw250"
+    report = build(game, BuildOptions(target=target, target_minor=minor, out=out, console_fw="2.50",
+                                      also_targets=[(4, 0x03)]), db, log=lambda _: None)
+    assert report.ok and report.target_str == "2.50" and not report.console_warning
+    for name in ("eboot.bin", "sce_module/libc.prx", "sce_module/old.prx"):
+        param = sdk.find(Binary.load(out / name))
+        assert (param.ps5, param.ps4) == (0x02500008, 0x08050001)
+    assert (out / "sce_sys/param.json").read_bytes().count(b"0x0250000000000000") == 2
+    sibling = tmp_path / "fw250-fw4.03"
+    param = sdk.find(Binary.load(sibling / "eboot.bin"))
+    assert (param.ps5, param.ps4) == sdk.target_pair(4, 0x03)
+    assert (sibling / "sce_sys/param.json").read_bytes().count(b"0x0403000000000000") == 2
+    sibling_report = json.loads((sibling / "backport-report.json").read_text())
+    assert (sibling_report["target_str"], sibling_report["target_minor"]) == ("4.03", 0x03)
+    assert "declared SDK 4.03 is newer than console FW 2.50" in sibling_report["console_warning"]
+
+
 def test_overlay_build(game, db, tmp_path):
     out = tmp_path / "out"
     rep = build(game, BuildOptions(target=4, out=out), db, log=lambda m: None)
@@ -153,6 +178,13 @@ def test_console_warning_trigger():
     assert sdk.console_warning(4, 0, None) is None
     with pytest.raises(ValueError):
         sdk.fw_major_of_str("abc")
+
+
+def test_exact_console_warning():
+    for older in ("1.02", "2.05", "2.49"):
+        assert sdk.console_warning(2, 0x50, older) == f"declared SDK 2.50 is newer than console FW {older}"
+    for compatible in ("2", "2.50", "2.70"):
+        assert sdk.console_warning(2, 0x50, compatible) is None
 
 
 def test_console_fw_in_report(game, db, tmp_path):
@@ -294,6 +326,8 @@ def test_cli_console_fw_and_also_target(game, db, tmp_path, monkeypatch, capsys)
         main(["build", str(game), "--target", "4", "--out", str(tmp_path / "y"), "--also-target", "14"])
     assert main(["analyze", str(game), "--target", "4", "--console-fw", "9.00"]) == 0
     assert "black-screen" in capsys.readouterr().out
+    assert main(["analyze", str(game), "--target", "2.50", "--console-fw", "2.30"]) == 0
+    assert "WARNING: declared SDK 2.50 is newer than console FW 2.30" in capsys.readouterr().out
 
 
 def test_rule_recommendation_keys_on_declared_sdk():

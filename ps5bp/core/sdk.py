@@ -40,11 +40,20 @@ SDK_PAIRS: dict[int, tuple[int, int]] = {
     13: (0x13000035, 0x13590001),
 }
 SUPPORTED_TARGETS = tuple(range(4, 14))
+# SDK values observed in native firmware 2.50 process and module parameters.
+EXACT_TARGET_PAIRS = {(2, 0x50): (0x02500008, 0x08050001)}
+TARGET_HELP = "2.50, or 4..13 with an optional minor version (e.g. 4.03)"
+
+
+def supports_target(major: int, minor: int = 0) -> bool:
+    return major in SUPPORTED_TARGETS or (major, minor) in EXACT_TARGET_PAIRS
 
 
 def target_pair(major: int, minor: int = 0) -> tuple[int, int]:
     """(PS5 SDK, PS4 SDK) for target major.minor; minor is the BCD byte (4.03 -> 0x03).
     Backporters targeting e.g. 4.03 keep the major's build suffix: 0x04000031 -> 0x04030031."""
+    if pair := EXACT_TARGET_PAIRS.get((major, minor)):
+        return pair
     ps5, ps4 = SDK_PAIRS[major]
     return (ps5 & 0xFF00FFFF) | ((minor & 0xFF) << 16), ps4
 
@@ -52,39 +61,46 @@ def target_pair(major: int, minor: int = 0) -> tuple[int, int]:
 def parse_target(s: str) -> tuple[int, int]:
     """'4' -> (4, 0); '4.03' -> (4, 0x03); '4.50' -> (4, 0x50)."""
     m = __import__("re").fullmatch(r"(\d+)(?:\.(\d{1,2}))?", str(s).strip())
-    if not m or int(m[1]) not in SUPPORTED_TARGETS:
-        raise ValueError(f"target must be one of {', '.join(map(str, SUPPORTED_TARGETS))}, optionally "
-                         f"with a minor version (e.g. 4.03)")
-    return int(m[1]), int((m[2] or "0").rjust(2, "0"), 16)
+    if m:
+        target = int(m[1]), int((m[2] or "0").rjust(2, "0"), 16)
+        if supports_target(*target):
+            return target
+    raise ValueError(f"target must be {TARGET_HELP}")
+
+
+def _console_version(s: str) -> tuple[int, int | None]:
+    m = __import__("re").fullmatch(r"\s*(\d{1,2})(?:\.(\d{1,2}))?\s*", str(s))
+    if not m:
+        raise ValueError(f"console firmware must look like 11.60 (got {s!r})")
+    return int(m[1]), int(m[2], 16) if m[2] is not None else None
 
 
 def fw_major_of_str(s: str) -> int:
     """Console firmware text ('11.60', '9', '11.2') -> major (decimal). ValueError if malformed."""
-    m = __import__("re").fullmatch(r"\s*(\d{1,2})(?:\.(\d{1,2}))?\s*", str(s))
-    if not m:
-        raise ValueError(f"console firmware must look like 11.60 (got {s!r})")
-    return int(m[1])
-
-
-def declared_gap(target_major: int, console_fw: str | None) -> int:
-    """Majors by which the declared SDK trails the console firmware (0 if unknown/not below)."""
-    if not console_fw:
-        return 0
-    return max(0, fw_major_of_str(console_fw) - target_major)
+    return _console_version(s)[0]
 
 
 GAP_WARN = 2        # warn at >= this many majors below the console
 
 
 def console_warning(target_major: int, target_minor: int, console_fw: str | None) -> str | None:
-    """Advice (never a behaviour change) when the declared SDK is far below the console FW."""
-    if not console_fw or declared_gap(target_major, console_fw) < GAP_WARN:
+    """Advice when the declared SDK is newer than the console FW or far below it."""
+    if not console_fw:
         return None
-    return (f"declared SDK {target_str(target_major, target_minor)} is {declared_gap(target_major, console_fw)} "
+    console_major, console_minor = _console_version(console_fw)
+    target = target_str(target_major, target_minor)
+    if console_major < target_major or (
+        console_major == target_major and console_minor is not None and console_minor < target_minor
+    ):
+        return f"declared SDK {target} is newer than console FW {console_fw.strip()}"
+    gap = console_major - target_major
+    if gap < GAP_WARN:
+        return None
+    return (f"declared SDK {target} is {gap} "
             f"majors below console FW {console_fw.strip()}: known black-screen / GPU-hang risk at FW5+ with "
             "SDK-4 builds (reported: Mortal Shell II and Minecraft Dungeons II on base FW 9.00, STAR WARS "
             "Galactic Racer on Pro FW 11.20 — fixed by SDK pair 5 builds). Consider "
-            f"--also-target 5,{min(max(target_major + 1, int(console_fw.strip().split('.')[0])), 13)} "
+            f"--also-target 5,{min(console_major, 13)} "
             "to get siblings with a higher SDK pair.")
 
 

@@ -80,7 +80,7 @@ class BuildOptions:
     stubs_from: list[str] = field(default_factory=list)                # kit-stubs: only these kits
     seeds: list[str] = field(default_factory=list)                     # compat-stubs: NIDs forced / manual (--seed)
     seed_plt_fallback: bool = False                                    # compat-stubs: PLT overwrite where a GOT seed is refused
-    console_fw: str | None = None                      # '11.60': advice only (warns when SDK trails it)
+    console_fw: str | None = None                      # '11.60': SDK version advice only
     also_targets: list[tuple[int, int]] = field(default_factory=list)  # (major, minor): SDK-only siblings
     ampr_index: str = "auto"                            # ampr_emu.index: auto | regen | keep (10g)
 
@@ -264,12 +264,13 @@ _PJ_KEYS = ("sdkVersion", "requiredSystemSoftwareVersion")
 def patch_param_json(text: str, target: int, minor: int = 0) -> tuple[str, list[tuple[str, str, str]]]:
     """Lower version fields to the target, editing the text in place (keeps formatting)."""
     want = int(f"{target:02d}", 16) << 56 | (minor & 0xFF) << 48   # 4.03 -> 0x0403000000000000
+    version_shift = 48 if (target, minor) in sdk.EXACT_TARGET_PAIRS else 56
     changes: list[tuple[str, str, str]] = []
     pat = re.compile(r'"(' + "|".join(_PJ_KEYS) + r')"(\s*:\s*)"(0x[0-9a-fA-F]+)"')
 
     def sub(m: re.Match) -> str:
         key, sep, val = m.groups()
-        if int(val, 16) >> 56 <= want >> 56:          # same or lower major: leave it alone
+        if int(val, 16) >> version_shift <= want >> version_shift:
             return m.group(0)
         new = f"0x{want:016x}"
         changes.append((key, val, new))
@@ -442,7 +443,7 @@ def make_sibling(game: Path, out: Path, rep: BuildReport, gs: GameScan, major: i
     try:
         if not changes:
             raise BuildError(f"sibling FW {sdk.target_str(major, minor)}: no SDK field to change — nothing equals "
-                             f"the main build's declared {sdk.target_str(rep.target)}")
+                             f"the main build's declared {rep.target_str}")
         sd.mkdir(parents=True)
         for rel, src in src_of.items():
             clone_file(src, sd / rel)
@@ -538,10 +539,15 @@ def make_sibling(game: Path, out: Path, rep: BuildReport, gs: GameScan, major: i
         sib_edits.append({"file": c["file"], "what": c["what"], "old": c["old"], "new": c["new"]})
     import dataclasses
     s_outputs = ledger.hash_files(sd, [(Path(dp) / f).relative_to(sd).as_posix() for dp, _, fns in os.walk(sd) for f in fns])
-    srep = dataclasses.replace(rep, target=major, out=str(sd), edits=edits, verified=verified, siblings=[],
+    console_warning = sdk.console_warning(major, minor, rep.console_fw) or ""
+    warnings = [w for w in rep.warnings if w != rep.console_warning]
+    if console_warning:
+        warnings.append(console_warning)
+    srep = dataclasses.replace(rep, target=major, target_minor=minor, out=str(sd), edits=edits, verified=verified, siblings=[],
                                outputs=s_outputs,
                                originals=sib_originals, sibling_of=str(out), sibling_edits=sib_edits,
-                               target_str=sdk.target_str(major, minor), warnings=list(rep.warnings), ok=True)
+                               target_str=sdk.target_str(major, minor), console_warning=console_warning,
+                               warnings=warnings, ok=True)
     (sd / "backport-report.json").write_text(srep.to_json(), encoding="utf-8")
     (sd / "backport-report.txt").write_text(srep.to_text(), encoding="utf-8")
     ledger.record(s_outputs, title_id=rep.title_id, out=str(sd), built=rep.started, tool=__version__,
@@ -684,8 +690,9 @@ def build(game: Path | str, opts: BuildOptions, db: EvidenceDB | None = None,
         check()
         if progress:
             progress(stage, i, n)
-    if opts.target not in sdk.SUPPORTED_TARGETS:
-        raise BuildError(f"unsupported target {opts.target} (supported: {sdk.SUPPORTED_TARGETS})")
+    if not sdk.supports_target(opts.target, opts.target_minor):
+        raise BuildError(f"unsupported target {sdk.target_str(opts.target, opts.target_minor)} "
+                         f"(supported: {sdk.TARGET_HELP})")
     if opts.mode not in MODES:
         raise BuildError(f"mode must be one of {MODES}")
     if opts.ampr_index not in AMPR_INDEX_MODES:
@@ -696,8 +703,8 @@ def build(game: Path | str, opts: BuildOptions, db: EvidenceDB | None = None,
             raise BuildError("--also-target cannot be used with --mode inplace (siblings are separate outputs)")
         main_ps5 = sdk.target_pair(opts.target, opts.target_minor)[0]
         for mj, mn in opts.also_targets:
-            if mj not in sdk.SUPPORTED_TARGETS:
-                raise BuildError(f"--also-target {mj}: unsupported (supported: {sdk.SUPPORTED_TARGETS})")
+            if not sdk.supports_target(mj, mn):
+                raise BuildError(f"--also-target {sdk.target_str(mj, mn)}: unsupported (supported: {sdk.TARGET_HELP})")
             if sdk.target_pair(mj, mn)[0] <= main_ps5:
                 raise BuildError(f"--also-target {sdk.target_str(mj, mn)} is not higher than the main target "
                                  f"{sdk.target_str(opts.target, opts.target_minor)}: siblings only go up "
